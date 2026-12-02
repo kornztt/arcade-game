@@ -99,15 +99,26 @@ export function drawWorld(ctx, world) {
     ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
   }
 
-  // Background: flat deep green-black with a faint dot field.
+  // Background: deep green-black with a dense starfield, so the frame is
+  // a place, not a void — plus a soft glow behind the core.
   ctx.fillStyle = COLORS.bg;
   ctx.fillRect(-30, -30, VIEW.w + 60, VIEW.h + 60);
-  ctx.fillStyle = '#122019';
-  for (let i = 0; i < 46; i++) {
-    const x = (i * 269) % VIEW.w;
-    const y = (i * 173) % VIEW.h;
-    ctx.fillRect(x, y, 2, 2);
+  for (let i = 0; i < 150; i++) {
+    const x = (i * 269 + (i % 7) * 41) % VIEW.w;
+    const y = (i * 173 + (i % 5) * 97) % VIEW.h;
+    const s = 1 + (i % 3);
+    ctx.fillStyle = i % 9 === 0 ? '#8a9a8c' : '#1d2f26';
+    ctx.fillRect(x, y, s, s);
   }
+  // Core glow: three flat translucent discs, brightest at the centre.
+  ctx.fillStyle = 'rgba(255, 176, 0, 0.05)';
+  ctx.beginPath();
+  ctx.arc(ARENA.cx, ARENA.cy, ARENA.core + 120, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(53, 213, 255, 0.04)';
+  ctx.beginPath();
+  ctx.arc(ARENA.cx, ARENA.cy, ARENA.core + 190, 0, Math.PI * 2);
+  ctx.fill();
 
   // The ring: brass double circle with clock ticks — the cabinet's signature.
   ctx.strokeStyle = COLORS.ringLine;
@@ -136,6 +147,22 @@ export function drawWorld(ctx, world) {
     ctx.stroke();
   }
 
+  // Ring charge: the ring's outer band IS the meter. A cyan arc sweeps
+  // clockwise from the top as bank-shot kills feed it; at full charge the
+  // band ignites and pulses. Readable in every gameplay screenshot.
+  const chargeFrac = Math.max(0, Math.min(1, world.charge / 100));
+  if (chargeFrac > 0) {
+    const pulse = world.ignited ? 0.75 + 0.25 * Math.sin(world.time * 6) : 1;
+    ctx.globalAlpha = pulse;
+    ctx.strokeStyle = COLORS.cyan;
+    ctx.lineWidth = world.ignited ? 9 : 6;
+    ctx.beginPath();
+    ctx.arc(ARENA.cx, ARENA.cy, ARENA.ring + 24, -Math.PI / 2, -Math.PI / 2 + chargeFrac * Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // (The charge % text lives in drawHud, after the top bar is painted.)
+
   // The core: a dark disc with slow spokes. Bullets bounce off it.
   ctx.fillStyle = COLORS.coreFill;
   ctx.beginPath();
@@ -154,7 +181,9 @@ export function drawWorld(ctx, world) {
     ctx.lineTo(ARENA.cx + Math.cos(a) * (ARENA.core - 8), ARENA.cy + Math.sin(a) * (ARENA.core - 8));
     ctx.stroke();
   }
-  text(ctx, 'CORE', ARENA.cx, ARENA.cy, 13, COLORS.dim, 'center', 'bold');
+  // The CORE label is hidden on the game-over screen: it used to show
+  // through the dim overlay behind the BEST line.
+  if (world.state !== 'over') text(ctx, 'CORE', ARENA.cx, ARENA.cy, 13, COLORS.dim, 'center', 'bold');
 
   // Pickups.
   for (const pk of world.pickups) {
@@ -201,10 +230,10 @@ export function drawWorld(ctx, world) {
 
   drawPlayer(ctx, world);
 
-  // Score popups.
+  // Score popups: big and bright, so a bank-shot payout reads on the sheet.
   for (const pp of world.popups) {
     ctx.globalAlpha = Math.max(0, pp.life / pp.max);
-    text(ctx, pp.text, pp.x, pp.y, 15, pp.color, 'center', 'bold');
+    text(ctx, pp.text, pp.x, pp.y, 19, pp.color, 'center', 'bold');
   }
   ctx.globalAlpha = 1;
 
@@ -239,7 +268,7 @@ function drawPlayer(ctx, world) {
   ctx.moveTo(pos.x, pos.y);
   ctx.lineTo(pos.x + Math.cos(p.aim) * 34, pos.y + Math.sin(p.aim) * 34);
   ctx.stroke();
-  shipGlyph(ctx, pos.x, pos.y, 15, COLORS.amber, p.aim);
+  shipGlyph(ctx, pos.x, pos.y, 18, COLORS.amber, p.aim);
   if (p.shield) {
     ctx.strokeStyle = COLORS.mint;
     ctx.lineWidth = 2;
@@ -274,6 +303,11 @@ function drawHud(ctx, world) {
   if (world.multiplier > 1) {
     text(ctx, 'COMBO x' + world.multiplier, VIEW.w / 2 + 130, 38, 15, COLORS.amber, 'left', 'bold');
   }
+  // Ring charge, left of the score — the cyan arc on the ring is the meter.
+  if (world.state === 'play' || world.state === 'title') {
+    const label = world.ignited ? 'RING IGNITED' : 'RING ' + Math.round(world.charge) + '%';
+    text(ctx, label, VIEW.w / 2 - 130, 38, 15, world.ignited ? COLORS.cyan : COLORS.dim, 'right', 'bold');
+  }
 
   // Wave, top-right.
   text(ctx, 'WAVE', VIEW.w - 150, 16, 13, COLORS.dim, 'center', 'bold');
@@ -288,16 +322,19 @@ function drawHud(ctx, world) {
 }
 
 function drawTitle(ctx, world) {
-  ctx.fillStyle = 'rgba(7, 11, 9, 0.55)';
+  // Heavier dim so drifting demo enemies and bullet trails never strike
+  // through the title text (v1's tagline was crossed by the ring art).
+  ctx.fillStyle = 'rgba(7, 11, 9, 0.72)';
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   text(ctx, 'R I C O C H E T   R I N G', VIEW.w / 2, 168, 54, COLORS.amber, 'center', 'bold');
   text(ctx, 'THE BULLETS BOUNCE. THE BANK SHOTS PAY.', VIEW.w / 2, 214, 17, COLORS.ink, 'center', 'bold');
   text(ctx, 'Ride the ring. Shoot inward. Every bounce doubles the kill.', VIEW.w / 2, 244, 15, COLORS.dim, 'center', 'bold');
   text(ctx, 'MOTE 10   ·   DART 20   ·   SPLITTER 30   ·   COMET 50', VIEW.w / 2, 292, 15, COLORS.coral, 'center', 'bold');
   text(ctx, 'x2 AFTER ONE BOUNCE   ·   x3 AFTER TWO   ·   COMBO TO x8', VIEW.w / 2, 318, 14, COLORS.amber, 'center', 'bold');
+  text(ctx, 'BANK-SHOT KILLS CHARGE THE RING — FULL RING FIRES A NOVA', VIEW.w / 2, 348, 14, COLORS.cyan, 'center', 'bold');
   const blink = Math.floor(world.time * 2) % 2 === 0;
   if (blink) text(ctx, 'PRESS ENTER OR CLICK TO START', VIEW.w / 2, 430, 22, COLORS.ink, 'center', 'bold');
-  text(ctx, 'A / D OR ARROWS MOVE  ·  MOUSE AIMS  ·  SPACE FIRES  ·  BEST ' + String(world.best).padStart(6, '0'), VIEW.w / 2, 480, 14, COLORS.dim, 'center', 'bold');
+  text(ctx, 'A / D MOVE  ·  MOUSE AIM  ·  SPACE FIRE  ·  BEST ' + String(world.best).padStart(6, '0'), VIEW.w / 2, 480, 14, COLORS.dim, 'center', 'bold');
 }
 
 function drawGameOver(ctx, world) {
@@ -308,7 +345,7 @@ function drawGameOver(ctx, world) {
   text(ctx, 'FINAL SCORE', VIEW.w / 2, 248, 16, COLORS.dim, 'center', 'bold');
   text(ctx, String(s.score).padStart(6, '0'), VIEW.w / 2, 300, 56, COLORS.amber, 'center', 'bold');
   text(ctx, 'BEST ' + String(s.best).padStart(6, '0'), VIEW.w / 2, 352, 16, COLORS.ink, 'center', 'bold');
-  text(ctx, 'WAVE ' + s.wave + '   ·   KILLS ' + s.kills + '   ·   BEST COMBO x' + s.bestCombo + '   ·   ACCURACY ' + s.accuracy + '%', VIEW.w / 2, 402, 15, COLORS.dim, 'center', 'bold');
+  text(ctx, 'WAVE ' + s.wave + '   ·   KILLS ' + s.kills + '   ·   BEST COMBO x' + s.bestCombo + '   ·   ACCURACY ' + s.accuracy + '%   ·   RING ' + (s.charge !== undefined ? s.charge : 0) + '%', VIEW.w / 2, 402, 15, COLORS.dim, 'center', 'bold');
   const blink = Math.floor(world.time * 2) % 2 === 0;
   if (blink) text(ctx, 'PRESS R OR CLICK TO PLAY AGAIN', VIEW.w / 2, 470, 20, COLORS.ink, 'center', 'bold');
 }

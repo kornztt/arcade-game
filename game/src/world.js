@@ -2,7 +2,7 @@
 // in from the core, waves, pickups, particles and scoring.
 // States: 'title' | 'play' | 'over'. Pause is a flag on 'play'.
 
-import { ARENA, BULLET, COLORS, COMBO, ENEMIES, PICKUPS, PLAYER, wavePlan } from './config.js';
+import { ARENA, BULLET, COLORS, COMBO, ENEMIES, PICKUPS, PLAYER, RING, wavePlan } from './config.js';
 import { Bullets } from './bullets.js';
 import { mulberry32, range, angle } from './random.js';
 
@@ -35,6 +35,10 @@ export class World {
     this.shake = 0;
     this.best = readBest();
     this.resetRun();
+    // Title screen shows the ring fully charged and ignited, so the cover
+    // reads as a different game from the first frame.
+    this.charge = RING.maxCharge;
+    this.ignited = true;
     // Title-screen demo: a few drifters float so the cabinet never looks dead.
     this.spawnEnemy('mote', 0.6);
     this.spawnEnemy('dart', 2.4);
@@ -53,6 +57,8 @@ export class World {
     this.comboCount = 0;
     this.comboTimer = 0;
     this.multiplier = 1;
+    this.charge = 0; // ring charge 0..100; at 100 the ring ignites
+    this.ignited = false;
     this.player = {
       angle: -Math.PI / 2,
       aim: -Math.PI / 2,
@@ -149,7 +155,7 @@ export class World {
     return pts;
   }
 
-  registerKill() {
+  registerKill(bounces) {
     this.kills += 1;
     this.comboCount += 1;
     this.comboTimer = COMBO.windowSecs;
@@ -157,6 +163,35 @@ export class World {
       COMBO.maxMultiplier,
       1 + Math.floor(this.comboCount / COMBO.killsPerStep),
     );
+    // Bank-shot kills feed the ring; direct kills barely do.
+    this.charge = Math.min(
+      RING.maxCharge,
+      this.charge + (bounces > 0
+        ? RING.bankKill + bounces * RING.bounceBonus
+        : RING.directKill),
+    );
+    if (this.charge >= RING.maxCharge) this.ignited = true;
+  }
+
+  // Nova: the ring discharges and clears the whole field. Triggered by a
+  // bank-shot kill while the ring is ignited. Returns the bonus paid.
+  fireNova(x, y) {
+    let bonus = 0;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      e.dead = true;
+      bonus += e.def.value * this.multiplier;
+      this.burst(e.x, e.y, COLORS.cyan, 10, 160);
+    }
+    this.enemies = this.enemies.filter((e) => !e.dead);
+    this.score += bonus;
+    this.popup(x, y - 20, 'NOVA +' + bonus, COLORS.cyan);
+    this.burst(ARENA.cx, ARENA.cy, COLORS.cyan, 40, 320);
+    this.shake = 0.5;
+    this.charge = 0;
+    this.ignited = false;
+    this.audio.explode();
+    return bonus;
   }
 
   damagePlayer(x, y) {
@@ -173,6 +208,9 @@ export class World {
     this.comboCount = 0;
     this.multiplier = 1;
     this.comboTimer = 0;
+    // Taking a hit drains the ring.
+    this.charge = Math.max(0, this.charge - RING.damageLoss);
+    if (this.charge < RING.maxCharge) this.ignited = false;
     this.player.invulnerable = PLAYER.invulnerableSecs;
     this.shake = 0.35;
     this.burst(x, y, COLORS.coral, 26, 220);
@@ -193,6 +231,7 @@ export class World {
       kills: this.kills,
       bestCombo: this.multiplier,
       accuracy: this.shotsFired > 0 ? Math.round((this.shotsHit / this.shotsFired) * 100) : 0,
+      charge: Math.round(this.charge),
     };
     this.audio.gameOver();
   }
@@ -399,8 +438,12 @@ export class World {
             // The title screen runs a live demo: kills there burst and split
             // but never score — the score stays 000000 until play starts.
             if (this.state === 'play') {
-              this.registerKill();
+              // The kill that ignites the ring must not discharge it in the
+              // same breath: the nova fires on the NEXT bank-shot kill.
+              const wasIgnited = this.ignited;
+              this.registerKill(bounces);
               this.addScore(e.def.value, bounces, e.x, e.y - 14);
+              if (wasIgnited && bounces > 0) this.fireNova(e.x, e.y);
             }
             this.burst(e.x, e.y, e.def.color, 16, 180);
             this.audio.explode();
@@ -480,6 +523,9 @@ export function stageForScreenshot(world, params) {
     world.multiplier = 3;
     world.comboTimer = 2.5;
     world.wave = 2;
+    // Ring half charged, so the cyan charge arc reads on the ring.
+    world.charge = 55;
+    world.ignited = false;
     // No fresh spawns during the staged moment: the frame shows this field.
     world.waveQueue = [];
     world.spawnInterval = 0.8;
@@ -512,6 +558,7 @@ export function stageForScreenshot(world, params) {
     world.best = 12480;
     world.overStats = {
       score: 12480, best: 12480, wave: 6, kills: 87, bestCombo: 6, accuracy: 62,
+      charge: 78,
     };
   }
   // 'title' needs nothing: the constructor already staged it.
