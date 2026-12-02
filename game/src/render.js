@@ -228,6 +228,31 @@ export function drawWorld(ctx, world) {
   }
   ctx.globalAlpha = 1;
 
+  // Nova shockwave: after a nova fires, a bright ring expands from the
+  // core to the ring wall and fades over ~0.9 s, with a second ring
+  // trailing behind it. This is the game's one big moment — it must read
+  // at contact-sheet size, so it is drawn fat and bright.
+  if (world.novaFx > 0) {
+    const f = world.novaFx; // 1 at the blast, 0 when it is gone
+    const r = ARENA.core + (ARENA.ring - ARENA.core) * (1 - f);
+    ctx.globalAlpha = Math.min(1, f * 1.4);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4 + 10 * f;
+    ctx.beginPath();
+    ctx.arc(ARENA.cx, ARENA.cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = COLORS.cyan;
+    ctx.lineWidth = 3 + 8 * f;
+    ctx.beginPath();
+    ctx.arc(ARENA.cx, ARENA.cy, Math.max(ARENA.core, r - 46), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(53, 213, 255, ' + (0.22 * f).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(ARENA.cx, ARENA.cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
   drawPlayer(ctx, world);
 
   // Score popups: big and bright, so a bank-shot payout reads on the sheet.
@@ -328,10 +353,12 @@ function drawTitle(ctx, world) {
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   text(ctx, 'R I C O C H E T   R I N G', VIEW.w / 2, 168, 54, COLORS.amber, 'center', 'bold');
   text(ctx, 'THE BULLETS BOUNCE. THE BANK SHOTS PAY.', VIEW.w / 2, 214, 17, COLORS.ink, 'center', 'bold');
-  text(ctx, 'Ride the ring. Shoot inward. Every bounce doubles the kill.', VIEW.w / 2, 244, 15, COLORS.dim, 'center', 'bold');
   text(ctx, 'MOTE 10   ·   DART 20   ·   SPLITTER 30   ·   COMET 50', VIEW.w / 2, 292, 15, COLORS.coral, 'center', 'bold');
   text(ctx, 'x2 AFTER ONE BOUNCE   ·   x3 AFTER TWO   ·   COMBO TO x8', VIEW.w / 2, 318, 14, COLORS.amber, 'center', 'bold');
-  text(ctx, 'BANK-SHOT KILLS CHARGE THE RING — FULL RING FIRES A NOVA', VIEW.w / 2, 348, 14, COLORS.cyan, 'center', 'bold');
+  // The nova line is the title's one promise — bigger, and the only cyan
+  // text on the page. The redundant "Ride the ring" line is gone: at
+  // contact-sheet size the v2 title was a 7-line grey text wall.
+  text(ctx, 'BANK-SHOT KILLS CHARGE THE RING — FULL RING FIRES A NOVA', VIEW.w / 2, 348, 16, COLORS.cyan, 'center', 'bold');
   const blink = Math.floor(world.time * 2) % 2 === 0;
   if (blink) text(ctx, 'PRESS ENTER OR CLICK TO START', VIEW.w / 2, 430, 22, COLORS.ink, 'center', 'bold');
   text(ctx, 'A / D MOVE  ·  MOUSE AIM  ·  SPACE FIRE  ·  BEST ' + String(world.best).padStart(6, '0'), VIEW.w / 2, 480, 14, COLORS.dim, 'center', 'bold');
@@ -345,7 +372,10 @@ function drawGameOver(ctx, world) {
   text(ctx, 'FINAL SCORE', VIEW.w / 2, 248, 16, COLORS.dim, 'center', 'bold');
   text(ctx, String(s.score).padStart(6, '0'), VIEW.w / 2, 300, 56, COLORS.amber, 'center', 'bold');
   text(ctx, 'BEST ' + String(s.best).padStart(6, '0'), VIEW.w / 2, 352, 16, COLORS.ink, 'center', 'bold');
-  text(ctx, 'WAVE ' + s.wave + '   ·   KILLS ' + s.kills + '   ·   BEST COMBO x' + s.bestCombo + '   ·   ACCURACY ' + s.accuracy + '%   ·   RING ' + (s.charge !== undefined ? s.charge : 0) + '%', VIEW.w / 2, 402, 15, COLORS.dim, 'center', 'bold');
+  // Two short lines, not one long one: the v3 single line ran past the
+  // ring's edges on both sides at contact-sheet size.
+  text(ctx, 'WAVE ' + s.wave + '   ·   KILLS ' + s.kills + '   ·   BEST COMBO x' + s.bestCombo, VIEW.w / 2, 396, 15, COLORS.dim, 'center', 'bold');
+  text(ctx, 'ACCURACY ' + s.accuracy + '%   ·   RING ' + (s.charge !== undefined ? s.charge : 0) + '%   ·   NOVAS x' + (s.novas !== undefined ? s.novas : 0), VIEW.w / 2, 424, 15, COLORS.dim, 'center', 'bold');
   const blink = Math.floor(world.time * 2) % 2 === 0;
   if (blink) text(ctx, 'PRESS R OR CLICK TO PLAY AGAIN', VIEW.w / 2, 470, 20, COLORS.ink, 'center', 'bold');
 }

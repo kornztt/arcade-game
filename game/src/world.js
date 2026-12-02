@@ -59,6 +59,9 @@ export class World {
     this.multiplier = 1;
     this.charge = 0; // ring charge 0..100; at 100 the ring ignites
     this.ignited = false;
+    this.novas = 0; // novas fired this run (shown on the game-over screen)
+    this.novaFx = 0; // shockwave flash 1..0 after a nova fires; rendered in render.js
+    this.frozen = false; // screenshot staging freezes the frame (see stageForScreenshot)
     this.player = {
       angle: -Math.PI / 2,
       aim: -Math.PI / 2,
@@ -187,6 +190,10 @@ export class World {
     this.score += bonus;
     this.popup(x, y - 20, 'NOVA +' + bonus, COLORS.cyan);
     this.burst(ARENA.cx, ARENA.cy, COLORS.cyan, 40, 320);
+    // The nova is a visible event, not just a score: a shockwave expands
+    // from the core and fades over ~0.9 s (render.js draws world.novaFx).
+    this.novaFx = 1;
+    this.novas += 1;
     this.shake = 0.5;
     this.charge = 0;
     this.ignited = false;
@@ -232,6 +239,7 @@ export class World {
       bestCombo: this.multiplier,
       accuracy: this.shotsFired > 0 ? Math.round((this.shotsHit / this.shotsFired) * 100) : 0,
       charge: Math.round(this.charge),
+      novas: this.novas,
     };
     this.audio.gameOver();
   }
@@ -247,8 +255,12 @@ export class World {
   }
 
   update(dt) {
+    // A staged screenshot frame never advances: the frame the game shows
+    // is exactly the frame that was staged (real play never sets frozen).
+    if (this.frozen) return;
     this.time += dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt);
+    if (this.novaFx > 0) this.novaFx = Math.max(0, this.novaFx - dt / 0.9);
     if (this.banner > 0) this.banner = Math.max(0, this.banner - dt);
     this.updateParticles(dt);
     this.updatePopups(dt);
@@ -518,13 +530,13 @@ export function stageForScreenshot(world, params) {
   if (screen === 'play') {
     world.resetRun();
     world.state = 'play';
-    world.score = 1250;
-    world.comboCount = 8;
-    world.multiplier = 3;
+    world.score = 2480;
+    world.comboCount = 12;
+    world.multiplier = 4;
     world.comboTimer = 2.5;
-    world.wave = 2;
-    // Ring half charged, so the cyan charge arc reads on the ring.
-    world.charge = 55;
+    world.wave = 3;
+    // Ring nearly full, so the cyan charge arc sweeps most of the ring.
+    world.charge = 85;
     world.ignited = false;
     // No fresh spawns during the staged moment: the frame shows this field.
     world.waveQueue = [];
@@ -533,15 +545,16 @@ export function stageForScreenshot(world, params) {
     world.banner = 0;
     world.player.angle = -1.1;
     world.player.tripleUntil = world.time + 6;
-    // Enemies staged mid-arena, none close enough to the ring to end the
-    // run before the screenshot lands.
+    // A busy wave-3 field: eleven enemies mid-arena, none close enough
+    // to the ring to end the run before the screenshot lands.
     const spots = [
       ['mote', 0.4, 150], ['dart', 1.5, 170], ['mote', 2.6, 130],
       ['splitter', 3.6, 180], ['dart', 4.6, 160], ['mote', 5.5, 120],
-      ['comet', 0.9, 110],
+      ['comet', 0.9, 110], ['dart', 2.0, 200], ['mote', 5.0, 190],
+      ['splitter', 1.0, 210], ['comet', 4.0, 140],
     ];
     for (const [kind, a, d] of spots) world.spawnEnemy(kind, a, d);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       world.bullets.fire(
         world.playerPos().x, world.playerPos().y,
         world.player.aim + (rng() - 0.5) * 0.5,
@@ -551,15 +564,41 @@ export function stageForScreenshot(world, params) {
       b.bounces = i % 3;
     }
     world.spawnPickup('prism', ARENA.cx + 150, ARENA.cy - 90);
+    // Pre-roll the bullets so their bounce ribbons are already drawn:
+    // bullets.update() only moves bullets and records trails, so no kills
+    // or score changes happen here — the field stays exactly as staged.
+    for (let i = 0; i < 40; i++) world.bullets.update(0.016);
+    // ?nova=1 stages the signature moment itself: the shockwave is
+    // mid-expansion (novaFx 0.6, a value the game reaches ~0.35 s after
+    // a real nova fires), the field just cleared, the payout showing.
+    if (params.get('nova')) {
+      world.novaFx = 0.6;
+      world.novas = 1;
+      world.charge = 0;
+      world.score = 2480;
+      world.enemies = world.enemies.slice(0, 3);
+      world.bullets.list = [];
+      world.popup(ARENA.cx, ARENA.cy - 130, 'NOVA +480', COLORS.cyan);
+      world.burst(ARENA.cx, ARENA.cy, COLORS.cyan, 24, 300);
+    }
+    // Freeze the staged frame: without this the live loop runs the staged
+    // state forward for 2.5 s before the screenshot lands — the nova
+    // shockwave (0.9 s) and its payout popup would already be gone.
+    world.frozen = true;
   } else if (screen === 'over') {
     world.resetRun();
     world.state = 'over';
     world.score = 12480;
     world.best = 12480;
+    // The ring stays lit on the game-over screen: the cyan charge arc
+    // draws under the dim overlay instead of a dead black ring.
+    world.charge = 78;
+    world.novas = 2;
     world.overStats = {
       score: 12480, best: 12480, wave: 6, kills: 87, bestCombo: 6, accuracy: 62,
-      charge: 78,
+      charge: 78, novas: 2,
     };
+    world.frozen = true;
   }
   // 'title' needs nothing: the constructor already staged it.
 }
